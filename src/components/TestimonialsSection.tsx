@@ -106,6 +106,14 @@ const testimonials = [
     rating: 5,
     imageUrl: "/images/testimonials/TantoLogo.png",
   },
+  {
+    id: 12,
+    name: "JMID",
+    role: "SWFL Interior Design Firm",
+    content:
+      "Trisch and her team at Anchor Business Valuations did a fantastic job with our company’s recent valuation.  They were professional while being considerate of our needs and concerns, and they were quick to assist us with questions throughout the process.  Their report was very thorough, and Trisch took the time to walk us through it to explain the results and methodology used.  We would highly recommend ABV!",
+    rating: 5,
+  },
 ];
 
 const TestimonialsSection = () => {
@@ -196,40 +204,31 @@ const TestimonialsSection = () => {
                   </p>
 
                   <div className="flex items-center gap-4">
-                    {/* Avatar */}
-                    <div className="w-20 h-20 rounded-full bg-white border border-gold/20 flex items-center justify-center text-primary overflow-hidden shrink-0">
-                      {testimonials[currentIndex].imageUrl ? (
-                        <img
-                          src={testimonials[currentIndex].imageUrl}
-                          alt={testimonials[currentIndex].name}
-                          className="w-full h-full object-contain p-1"
-                        />
-                      ) : (
-                        <div className="w-full h-full bg-gold flex items-center justify-center font-semibold">
-                          {testimonials[currentIndex].image}
-                        </div>
-                      )}
-                    </div>
+                  {/* Avatar — only renders when imageUrl is present */}
+                  {testimonials[currentIndex].imageUrl && (
+                  <div className="w-20 h-20 rounded-full bg-white border border-gold/20 flex items-center justify-center text-primary overflow-hidden shrink-0">
+                  <img
+                    src={testimonials[currentIndex].imageUrl}
+                    alt={testimonials[currentIndex].name}
+                    className="w-full h-full object-contain p-1"
+                  />
+                  </div>
+                )}
 
-                    <div>
-                      <h4 className="font-playfair text-lg font-semibold text-primary">
-                        {testimonials[currentIndex].name}
-                      </h4>
-                      <p className="text-slate text-sm">
-                        {testimonials[currentIndex].role}
-                      </p>
-                    </div>
+                <div>
+                  <h4 className="font-playfair text-lg font-semibold text-primary">
+                    {testimonials[currentIndex].name}
+                  </h4>
+                  <p className="text-slate text-sm">
+                    {testimonials[currentIndex].role}
+                  </p>
+                </div>
 
                     {/* Rating */}
                     <div className="ml-auto flex gap-1">
-                      {[...Array(testimonials[currentIndex].rating)].map(
-                        (_, i) => (
-                          <Star
-                            key={i}
-                            className="w-5 h-5 fill-gold text-gold"
-                          />
-                        ),
-                      )}
+                      {[...Array(testimonials[currentIndex].rating)].map((_, i) => (
+                        <Star key={i} className="w-5 h-5 fill-gold text-gold" />
+                      ))}
                     </div>
                   </div>
                 </motion.div>
