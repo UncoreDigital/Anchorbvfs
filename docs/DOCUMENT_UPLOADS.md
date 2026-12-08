@@ -25,6 +25,8 @@ the admin panel. No Dropbox account or shared links required.
 **Backend**
 
 - `supabase/migrations/20260606_document_uploads.sql` — bucket, table, RLS.
+- `supabase/migrations/20261209_document_uploads_zip.sql` — lets the bucket
+  accept `.zip` archives.
 
 ## One-time setup (required before it works)
 
@@ -33,7 +35,15 @@ the admin panel. No Dropbox account or shared links required.
    `supabase/migrations/20260606_document_uploads.sql`. This creates the
    `client-documents` bucket, the `document_submissions` table, and the
    row-level-security policies (public can submit; only signed-in admins can
-   read/delete).
+   read/delete). Then run `supabase/migrations/20261209_document_uploads_zip.sql`
+   so the bucket accepts ZIP files.
+
+   Allowed formats: PDF, Excel, Word, JPG, PNG and ZIP. To add a format, add
+   its extension to `ALLOWED_EXTENSIONS` in `src/lib/documentUpload.ts` **and**
+   its MIME type to the bucket's `allowed_mime_types`, otherwise Storage
+   rejects the upload. ZIPs are always uploaded as `application/zip`, because
+   browsers report them under different types. ZIP contents are not
+   inspected; the 50 MB-per-file limit applies to the whole archive.
 
 2. **File size limit.** The bucket is configured for up to **500 MB per file**,
    but a bucket can't exceed the project's *global* upload limit. On the **free

@@ -8,7 +8,8 @@ export const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50 MB per file
 export const MAX_TOTAL_SIZE = 500 * 1024 * 1024; // 500 MB per submission
 export const MAX_FILES = 25;
 
-// Allowed formats: PDF, Excel, Word, and scanned images (JPG/PNG).
+// Allowed formats: PDF, Excel, Word, scanned images (JPG/PNG), and ZIP
+// archives (for clients sending many files at once).
 export const ALLOWED_EXTENSIONS = [
   "pdf",
   "xls",
@@ -18,13 +19,14 @@ export const ALLOWED_EXTENSIONS = [
   "jpg",
   "jpeg",
   "png",
+  "zip",
 ] as const;
 
 // Value for the file input's `accept` attribute.
 export const ACCEPT_ATTR = ALLOWED_EXTENSIONS.map((e) => `.${e}`).join(",");
 
 // Human-readable list shown in the UI.
-export const ALLOWED_FORMATS_LABEL = "PDF, Excel, Word, JPG, PNG";
+export const ALLOWED_FORMATS_LABEL = "PDF, Excel, Word, JPG, PNG, ZIP";
 
 export interface UploadedFile {
   name: string;
@@ -55,6 +57,14 @@ export function isAllowedFile(file: File): boolean {
   return (ALLOWED_EXTENSIONS as readonly string[]).includes(
     getExtension(file.name),
   );
+}
+
+// Content type to store a file under. Browsers report ZIPs inconsistently
+// (application/zip, application/x-zip-compressed on Windows, or nothing), so
+// normalise them to the one type the bucket's allow-list relies on.
+export function uploadContentType(file: File): string {
+  if (getExtension(file.name) === "zip") return "application/zip";
+  return file.type || "application/octet-stream";
 }
 
 // Make a storage-safe object name: strip directories, replace anything that
