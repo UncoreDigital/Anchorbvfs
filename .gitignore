@@ -30,3 +30,5 @@ temp_extract_all
 .env
 anchor_blogs
 scripts
+# Supabase CLI local state
+supabase/.temp/

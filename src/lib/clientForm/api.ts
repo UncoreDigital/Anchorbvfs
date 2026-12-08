@@ -5,6 +5,7 @@
 // outcome here (wrong code, rate limited, draft conflict, validation errors)
 // arrives as a structured body with a non-2xx status.
 
+import { isFormType } from "./schema";
 import type { FormErrors, FormType, FormValues } from "./schema";
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL as string | undefined;
@@ -202,14 +203,39 @@ async function call<T>(
   return body as unknown as T;
 }
 
+/**
+ * Sessions from before questionnaires had a type carry no `formType`; those
+ * are General Sector. Normalising here lets callers compare it strictly.
+ */
+function withFormType<T extends SessionState>(session: T): T {
+  return {
+    ...session,
+    formType: isFormType(session.formType) ? session.formType : "general",
+  };
+}
+
 export const clientFormApi = {
   requestOtp: (formType: FormType, email: string, password: string) =>
     call<RequestOtpResult>("request-otp", { formType, email, password }),
 
-  verifyOtp: (formType: FormType, email: string, code: string) =>
-    call<VerifyOtpResult>("verify-otp", { formType, email, code }),
+  verifyOtp: async (formType: FormType, email: string, code: string) => {
+    const result = withFormType(
+      await call<VerifyOtpResult>("verify-otp", { formType, email, code }),
+    );
+    // A server that doesn't know this questionnaire (e.g. an older Edge
+    // Function) would open a different one; never let answers land there.
+    if (result.formType !== formType) {
+      throw new ClientFormError(
+        "FORM_UNAVAILABLE",
+        "This questionnaire isn't available right now. Please contact us directly.",
+        409,
+      );
+    }
+    return result;
+  },
 
-  session: (token: string) => call<SessionState>("session", { token }),
+  session: async (token: string) =>
+    withFormType(await call<SessionState>("session", { token })),
 
   saveDraft: (token: string, data: FormValues, expectedUpdatedAt?: string) =>
     call<SaveDraftResult>("save-draft", { token, data, expectedUpdatedAt }),

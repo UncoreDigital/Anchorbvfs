@@ -53,7 +53,7 @@ export function useClientFormSession(formType: FormType) {
       .then((session) => {
         if (cancelled || !mounted.current) return;
         // A token from the other questionnaire can't open this one.
-        if (session.formType && session.formType !== formType) {
+        if (session.formType !== formType) {
           tokenStore.clear();
           setState((s) => ({ ...s, status: "anonymous" }));
           return;

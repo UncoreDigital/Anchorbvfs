@@ -688,7 +688,8 @@ const ClientFormWizard = ({
             >
               <div className="mb-6 border-b border-slate-100 pb-4">
                 <p className="text-xs font-semibold uppercase tracking-widest text-gold">
-                  Section {currentSection.letter} of J
+                  Section {currentSection.letter} of{" "}
+                  {form.sections[form.sections.length - 1].letter}
                 </p>
                 <h2 className="mt-1 font-display text-2xl font-bold text-navy">
                   {currentSection.title}
