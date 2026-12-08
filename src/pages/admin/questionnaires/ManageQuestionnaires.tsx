@@ -36,7 +36,6 @@ import { DeleteDialog } from "@/components/DeleteDialog";
 import { format } from "date-fns";
 import { toast } from "sonner";
 import {
-  FORM_SECTIONS,
   displayValue,
   isBlank,
   isFieldVisible,
@@ -48,6 +47,7 @@ import {
   type FormValues,
 } from "@/lib/clientForm/schema";
 import { downloadQuestionnairePdf } from "@/lib/clientForm/pdf";
+import { FORMS, getForm } from "@/lib/clientForm/forms";
 
 interface Questionnaire {
   id: string;
@@ -55,6 +55,8 @@ interface Questionnaire {
   updated_at: string;
   submitted_at: string | null;
   email: string;
+  /** "general" | "healthcare"; see FORMS. */
+  form_type: string;
   status: "draft" | "submitted";
   data: FormValues;
   schema_version: number;
@@ -116,7 +118,7 @@ type SortKey = "updated_at" | "created_at" | "submitted_at" | "email" | "status"
 
 const ManageQuestionnaires = () => {
   const queryClient = useQueryClient();
-  const [filters, setFilters] = useState({ email: "", status: "" });
+  const [filters, setFilters] = useState({ email: "", status: "", formType: "" });
   const [currentPage, setCurrentPage] = useState(1);
   const [sortConfig, setSortConfig] = useState<{
     key: SortKey;
@@ -155,6 +157,7 @@ const ManageQuestionnaires = () => {
 
       if (filters.email) query = query.ilike("email", `%${filters.email}%`);
       if (filters.status) query = query.eq("status", filters.status);
+      if (filters.formType) query = query.eq("form_type", filters.formType);
 
       query = query.order(sortConfig.key, {
         ascending: sortConfig.direction === "asc",
@@ -226,6 +229,7 @@ const ManageQuestionnaires = () => {
   }
 
   const values = selected?.data ?? {};
+  const selectedForm = getForm(selected?.form_type);
 
   return (
     <div className="space-y-6">
@@ -234,13 +238,14 @@ const ManageQuestionnaires = () => {
           Questionnaires
         </h1>
         <p className="text-gray-500">
-          Company Informational Questionnaires submitted through the protected
-          client form. Drafts appear here as soon as a client saves one.
+          General Sector and Healthcare questionnaires submitted through the
+          protected client forms. Drafts appear here as soon as a client saves
+          one.
         </p>
       </div>
 
       {/* Filters */}
-      <div className="grid grid-cols-1 gap-4 rounded-xl border border-gray-200 bg-white p-4 shadow-sm md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 rounded-xl border border-gray-200 bg-white p-4 shadow-sm md:grid-cols-3">
         <div className="space-y-1">
           <label className="text-xs font-medium uppercase text-gray-500">
             Email
@@ -266,6 +271,23 @@ const ManageQuestionnaires = () => {
             <option value="draft">Draft</option>
           </select>
         </div>
+        <div className="space-y-1">
+          <label className="text-xs font-medium uppercase text-gray-500">
+            Questionnaire
+          </label>
+          <select
+            value={filters.formType}
+            onChange={(e) => handleFilterChange("formType", e.target.value)}
+            className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+          >
+            <option value="">All</option>
+            {Object.values(FORMS).map((form) => (
+              <option key={form.type} value={form.type}>
+                {form.shortTitle}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
 
       <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
@@ -288,6 +310,7 @@ const ManageQuestionnaires = () => {
                   Email {getSortIcon("email")}
                 </div>
               </TableHead>
+              <TableHead>Questionnaire</TableHead>
               <TableHead>Status</TableHead>
               <TableHead>Completion</TableHead>
               <TableHead className="text-right">Actions</TableHead>
@@ -295,14 +318,15 @@ const ManageQuestionnaires = () => {
           </TableHeader>
           <TableBody>
             {rows.map((row) => {
-              const answered = FORM_SECTIONS.reduce(
+              const form = getForm(row.form_type);
+              const answered = form.sections.reduce(
                 (sum, section) =>
-                  sum + sectionStats(section, row.data ?? {}).answered,
+                  sum + sectionStats(form, section, row.data ?? {}).answered,
                 0,
               );
-              const total = FORM_SECTIONS.reduce(
+              const total = form.sections.reduce(
                 (sum, section) =>
-                  sum + sectionStats(section, row.data ?? {}).total,
+                  sum + sectionStats(form, section, row.data ?? {}).total,
                 0,
               );
               return (
@@ -318,6 +342,17 @@ const ManageQuestionnaires = () => {
                       <Mail className="h-3 w-3" />
                       {row.email}
                     </div>
+                  </TableCell>
+                  <TableCell>
+                    <span
+                      className={`inline-flex whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium ${
+                        form.type === "healthcare"
+                          ? "bg-sky-50 text-sky-700"
+                          : "bg-gray-100 text-gray-700"
+                      }`}
+                    >
+                      {form.type === "healthcare" ? "Healthcare" : "General"}
+                    </span>
                   </TableCell>
                   <TableCell>
                     {row.status === "submitted" ? (
@@ -371,7 +406,7 @@ const ManageQuestionnaires = () => {
             })}
             {rows.length === 0 && (
               <TableRow>
-                <TableCell colSpan={5} className="py-12 text-center text-gray-500">
+                <TableCell colSpan={6} className="py-12 text-center text-gray-500">
                   <div className="flex flex-col items-center gap-2">
                     <Filter className="h-8 w-8 text-gray-300" />
                     <p>No questionnaires found matching your filters.</p>
@@ -417,7 +452,7 @@ const ManageQuestionnaires = () => {
         <DialogContent className="max-h-[90vh] max-w-4xl overflow-y-auto bg-white">
           <DialogHeader>
             <DialogTitle className="font-playfair text-2xl font-bold text-primary">
-              Company Informational Questionnaire
+              {selectedForm.title}
             </DialogTitle>
             <DialogDescription>
               {selected?.email} ·{" "}
@@ -455,9 +490,9 @@ const ManageQuestionnaires = () => {
                 </Button>
               </div>
 
-              {FORM_SECTIONS.map((section) => {
+              {selectedForm.sections.map((section) => {
                 const fields = section.fields
-                  .filter((field) => isFieldVisible(field, values))
+                  .filter((field) => isFieldVisible(selectedForm, field, values))
                   .filter(
                     (field) => showBlanks || !isBlank(values[field.key]),
                   );

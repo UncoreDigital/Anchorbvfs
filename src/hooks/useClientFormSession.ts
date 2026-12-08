@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ClientFormError,
   clientFormApi,
   type SessionState,
   type VerifyOtpResult,
 } from "@/lib/clientForm/api";
-import { tokenStore } from "@/lib/clientForm/storage";
+import { tokenStore as tokenStoreFor } from "@/lib/clientForm/storage";
+import type { FormType } from "@/lib/clientForm/schema";
 
 export type SessionStatus = "checking" | "anonymous" | "authenticated";
 
@@ -21,7 +22,8 @@ interface State {
  * Owns the questionnaire's access token: restores it on load, hands it to the
  * form, and drops it the moment the server says it is no longer good.
  */
-export function useClientFormSession() {
+export function useClientFormSession(formType: FormType) {
+  const tokenStore = useMemo(() => tokenStoreFor(formType), [formType]);
   const [state, setState] = useState<State>({
     status: "checking",
     token: null,
@@ -50,6 +52,12 @@ export function useClientFormSession() {
       .session(token)
       .then((session) => {
         if (cancelled || !mounted.current) return;
+        // A token from the other questionnaire can't open this one.
+        if (session.formType && session.formType !== formType) {
+          tokenStore.clear();
+          setState((s) => ({ ...s, status: "anonymous" }));
+          return;
+        }
         setState({
           status: "authenticated",
           token,
@@ -85,7 +93,7 @@ export function useClientFormSession() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [formType, tokenStore]);
 
   const startSession = useCallback((result: VerifyOtpResult) => {
     const { token, ...session } = result;
@@ -96,7 +104,7 @@ export function useClientFormSession() {
       session,
       expiredNotice: false,
     });
-  }, []);
+  }, [tokenStore]);
 
   /** Called when the server reports the token is gone mid-session. */
   const invalidate = useCallback(() => {
@@ -107,7 +115,7 @@ export function useClientFormSession() {
       session: null,
       expiredNotice: true,
     });
-  }, []);
+  }, [tokenStore]);
 
   const signOut = useCallback(async () => {
     const token = state.token;
@@ -126,7 +134,7 @@ export function useClientFormSession() {
         /* no-op */
       }
     }
-  }, [state.token]);
+  }, [state.token, tokenStore]);
 
   return {
     status: state.status,

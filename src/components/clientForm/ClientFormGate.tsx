@@ -24,6 +24,7 @@ import {
   clientFormApi,
   type VerifyOtpResult,
 } from "@/lib/clientForm/api";
+import type { FormType } from "@/lib/clientForm/schema";
 
 const CODE_LENGTH = 6;
 
@@ -70,12 +71,14 @@ function formatWait(seconds: number): string {
 }
 
 interface Props {
+  /** Which questionnaire the password and code are for. */
+  formType: FormType;
   onVerified: (result: VerifyOtpResult) => void;
   /** Shown when a previously stored session was rejected on load. */
   expiredNotice?: boolean;
 }
 
-const ClientFormGate = ({ onVerified, expiredNotice }: Props) => {
+const ClientFormGate = ({ formType, onVerified, expiredNotice }: Props) => {
   const [step, setStep] = useState<"credentials" | "code">("credentials");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -115,7 +118,7 @@ const ClientFormGate = ({ onVerified, expiredNotice }: Props) => {
       setError(null);
       setErrorRef(null);
       try {
-        const result = await clientFormApi.requestOtp(trimmed, password);
+        const result = await clientFormApi.requestOtp(formType, trimmed, password);
         setEmail(trimmed);
         setChallenge({
           maskedEmail: result.maskedEmail,
@@ -154,7 +157,7 @@ const ClientFormGate = ({ onVerified, expiredNotice }: Props) => {
         setBusy(false);
       }
     },
-    [email, password],
+    [formType, email, password],
   );
 
   const verifyCode = useCallback(
@@ -166,7 +169,7 @@ const ClientFormGate = ({ onVerified, expiredNotice }: Props) => {
       setError(null);
       setErrorRef(null);
       try {
-        const result = await clientFormApi.verifyOtp(email, value);
+        const result = await clientFormApi.verifyOtp(formType, email, value);
         onVerified(result);
       } catch (caught) {
         const failure = caught as ClientFormError;
@@ -197,7 +200,7 @@ const ClientFormGate = ({ onVerified, expiredNotice }: Props) => {
         setBusy(false);
       }
     },
-    [email, onVerified],
+    [formType, email, onVerified],
   );
 
   // Tick the lockout down so the banner stays honest instead of freezing on

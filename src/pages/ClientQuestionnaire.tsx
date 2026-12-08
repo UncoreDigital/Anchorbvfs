@@ -10,6 +10,8 @@ import ClientFormWizard from "@/components/clientForm/ClientFormWizard";
 import ClientFormCompleted from "@/components/clientForm/ClientFormCompleted";
 import { useClientFormSession } from "@/hooks/useClientFormSession";
 import type { SubmissionState } from "@/lib/clientForm/api";
+import type { FormType } from "@/lib/clientForm/schema";
+import { getForm } from "@/lib/clientForm/forms";
 
 const assurances = [
   {
@@ -32,9 +34,15 @@ const assurances = [
   },
 ];
 
-const ClientQuestionnaire = () => {
+interface Props {
+  /** Which questionnaire this route serves. */
+  formType?: FormType;
+}
+
+const ClientQuestionnaire = ({ formType = "general" }: Props) => {
+  const form = getForm(formType);
   const { status, token, session, expiredNotice, startSession, invalidate, signOut } =
-    useClientFormSession();
+    useClientFormSession(formType);
 
   // Holds the finished questionnaire independently of the session, because the
   // session is deliberately destroyed the moment one is submitted.
@@ -80,6 +88,7 @@ const ClientQuestionnaire = () => {
           <meta name="robots" content="noindex, nofollow" />
         </Helmet>
         <ClientFormCompleted
+          form={form}
           email={finished.email}
           submission={finished.submission}
         />
@@ -91,10 +100,11 @@ const ClientQuestionnaire = () => {
     return (
       <>
         <Helmet>
-          <title>Company Informational Questionnaire | Anchor</title>
+          <title>{`${form.title} | Anchor`}</title>
           <meta name="robots" content="noindex, nofollow" />
         </Helmet>
         <ClientFormWizard
+          form={form}
           token={token}
           session={session}
           onSessionLost={invalidate}
@@ -108,9 +118,9 @@ const ClientQuestionnaire = () => {
   return (
     <div className="min-h-screen bg-background">
       <MetaTags
-        title="Company Informational Questionnaire | Anchor Business Valuations"
+        title={`${form.title} | Anchor Business Valuations`}
         description="Secure client questionnaire for Anchor Business Valuations & Financial Services engagements."
-        url="https://anchorbvfs.com/questionnaire"
+        url={`https://anchorbvfs.com${form.path}`}
       />
       {/* Private client area — keep it out of search results entirely. */}
       <Helmet>
@@ -119,8 +129,8 @@ const ClientQuestionnaire = () => {
 
       <Header />
       <PageBanner
-        title="Company Informational Questionnaire"
-        breadcrumbs={[{ label: "Home", href: "/" }, { label: "Questionnaire" }]}
+        title={form.title}
+        breadcrumbs={[{ label: "Home", href: "/" }, { label: form.shortTitle }]}
       />
 
       <section className="py-12 md:py-16">
@@ -138,13 +148,9 @@ const ClientQuestionnaire = () => {
             <>
               <div className="mx-auto mb-10 max-w-2xl text-center">
                 <h2 className="mb-3 font-display text-2xl font-bold text-navy md:text-3xl">
-                  Client questionnaire
+                  {form.shortTitle}
                 </h2>
-                <p className="text-slate">
-                  This questionnaire gathers the background our analysts need to
-                  value your business. It's detailed by design — you can save
-                  your progress and return to it as often as you like.
-                </p>
+                <p className="text-slate">{form.intro}</p>
               </div>
 
               <div className="mx-auto mb-10 grid max-w-4xl gap-5 md:grid-cols-3">
@@ -167,6 +173,10 @@ const ClientQuestionnaire = () => {
               </div>
 
               <ClientFormGate
+                // Remount per questionnaire so typed credentials never carry
+                // across when navigating between the two pages.
+                key={form.type}
+                formType={form.type}
                 onVerified={startSession}
                 expiredNotice={expiredNotice}
               />

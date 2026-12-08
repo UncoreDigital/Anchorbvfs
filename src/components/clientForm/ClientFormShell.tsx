@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 
 interface Props {
+  /** Questionnaire title shown in the bar. */
+  title: string;
   /** Top-right control — "Save & exit" while filling, "Return" once done. */
   action?: ReactNode;
   children: ReactNode;
@@ -10,11 +12,11 @@ interface Props {
  * Distraction-free chrome for the questionnaire itself.
  *
  * Once a client is through the gate the site header, page banner and footer are
- * gone: 92 questions is enough to hold on screen without navigation competing
+ * gone: a questionnaire this long is enough to hold on screen without navigation competing
  * for attention, and there is nowhere else on the site they should be heading
  * mid-form. All that survives is a slim identity bar and the exit.
  */
-const ClientFormShell = ({ action, children }: Props) => (
+const ClientFormShell = ({ title, action, children }: Props) => (
   <div className="min-h-screen bg-slate-50">
     <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4">
@@ -26,7 +28,7 @@ const ClientFormShell = ({ action, children }: Props) => (
           />
           <div className="min-w-0">
             <p className="truncate text-sm font-semibold leading-tight text-navy">
-              Company Informational Questionnaire
+              {title}
             </p>
             <p className="hidden truncate text-xs leading-tight text-slate sm:block">
               Anchor Business Valuations &amp; Financial Services, LLC

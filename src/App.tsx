@@ -97,9 +97,16 @@ const App = () => (
                 <Route path="/" element={<Index />} />
                 <Route path="/contact" element={<Contact />} />
                 <Route path="/upload" element={<Upload />} />
+                {/* Keyed so moving between the two never shares session state. */}
                 <Route
                   path="/questionnaire"
-                  element={<ClientQuestionnaire />}
+                  element={<ClientQuestionnaire key="general" formType="general" />}
+                />
+                <Route
+                  path="/questionnaire/healthcare"
+                  element={
+                    <ClientQuestionnaire key="healthcare" formType="healthcare" />
+                  }
                 />
 
                 {/* Service Routes */}

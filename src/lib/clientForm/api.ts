@@ -5,7 +5,7 @@
 // outcome here (wrong code, rate limited, draft conflict, validation errors)
 // arrives as a structured body with a non-2xx status.
 
-import type { FormErrors, FormValues } from "./schema";
+import type { FormErrors, FormType, FormValues } from "./schema";
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
@@ -16,7 +16,7 @@ const ENDPOINT = `${(SUPABASE_URL || "").replace(/\/$/, "")}/functions/v1/client
 const REQUEST_TIMEOUT_MS = 25_000;
 
 /**
- * There is exactly one record per email. While `status` is "draft" the client
+ * There is exactly one record per email per questionnaire. While `status` is "draft" the client
  * can edit it; once "submitted" it is theirs to read back and nothing more.
  */
 export interface SubmissionState {
@@ -30,6 +30,8 @@ export interface SubmissionState {
 
 export interface SessionState {
   email: string;
+  /** Which questionnaire this session opens. */
+  formType: FormType;
   expiresAt: string;
   schemaVersion: number;
   submission: SubmissionState | null;
@@ -201,11 +203,11 @@ async function call<T>(
 }
 
 export const clientFormApi = {
-  requestOtp: (email: string, password: string) =>
-    call<RequestOtpResult>("request-otp", { email, password }),
+  requestOtp: (formType: FormType, email: string, password: string) =>
+    call<RequestOtpResult>("request-otp", { formType, email, password }),
 
-  verifyOtp: (email: string, code: string) =>
-    call<VerifyOtpResult>("verify-otp", { email, code }),
+  verifyOtp: (formType: FormType, email: string, code: string) =>
+    call<VerifyOtpResult>("verify-otp", { formType, email, code }),
 
   session: (token: string) => call<SessionState>("session", { token }),
 

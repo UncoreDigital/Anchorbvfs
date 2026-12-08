@@ -229,6 +229,7 @@ export interface Database {
         Row: {
           id: string;
           email: string;
+          form_type: string;
           status: string;
           data: Json;
           schema_version: number;
@@ -240,6 +241,7 @@ export interface Database {
         Insert: {
           id?: string;
           email: string;
+          form_type?: string;
           status?: string;
           data?: Json;
           schema_version?: number;
@@ -251,6 +253,7 @@ export interface Database {
         Update: {
           id?: string;
           email?: string;
+          form_type?: string;
           status?: string;
           data?: Json;
           schema_version?: number;

@@ -9,7 +9,7 @@
     "build:dev": "vite build --mode development",
     "lint": "eslint .",
     "preview": "vite preview",
-    "sync:client-form-schema": "node -e \"const fs=require('fs');const src='src/lib/clientForm/schema.ts';const out='supabase/functions/client-form/schema.ts';fs.writeFileSync(out,'// GENERATED FILE — DO NOT EDIT.\\n// Copy of src/lib/clientForm/schema.ts, regenerated with:\\n//   npm run sync:client-form-schema\\n\\n'+fs.readFileSync(src,'utf8'));console.log('Synced '+out)\""
+    "sync:client-form-schema": "node scripts/sync-client-form-schema.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",

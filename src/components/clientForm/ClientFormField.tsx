@@ -1,10 +1,12 @@
 import { AlertCircle } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import AutoGrowTextarea from "./AutoGrowTextarea";
 import ClientFormTable from "./ClientFormTable";
 import {
+  checkedValues,
   emptyRow,
   isTableRows,
   type FieldDef,
@@ -78,6 +80,43 @@ const ClientFormField = ({ field, value, error, disabled, onChange }: Props) => 
           </RadioGroup>
         );
 
+      case "checkboxes": {
+        // Stored as "a,b,c" in option order so the sanitizer and every reader
+        // agree on one canonical form.
+        const ticked = checkedValues(value);
+        const toggle = (optionValue: string, on: boolean) => {
+          const next = (field.options || [])
+            .map((option) => option.value)
+            .filter((v) => (v === optionValue ? on : ticked.includes(v)));
+          onChange(next.join(","));
+        };
+        return (
+          <div
+            role="group"
+            aria-describedby={describedBy}
+            className="grid gap-x-6 gap-y-3 pt-1 sm:grid-cols-2"
+          >
+            {(field.options || []).map((option) => (
+              <div key={option.value} className="flex items-start gap-2">
+                <Checkbox
+                  id={`${inputId}-${option.value}`}
+                  checked={ticked.includes(option.value)}
+                  onCheckedChange={(state) => toggle(option.value, state === true)}
+                  disabled={disabled}
+                  className="mt-0.5"
+                />
+                <Label
+                  htmlFor={`${inputId}-${option.value}`}
+                  className="cursor-pointer font-normal leading-snug text-navy"
+                >
+                  {option.label}
+                </Label>
+              </div>
+            ))}
+          </div>
+        );
+      }
+
       case "table": {
         // A fresh table needs visible blank rows to type into; the sanitizer
         // strips trailing empties again before anything is stored.
@@ -128,7 +167,13 @@ const ClientFormField = ({ field, value, error, disabled, onChange }: Props) => 
       data-field={field.key}
     >
       <Label
-        htmlFor={field.type === "table" || field.type === "radio" ? undefined : inputId}
+        htmlFor={
+          field.type === "table" ||
+          field.type === "radio" ||
+          field.type === "checkboxes"
+            ? undefined
+            : inputId
+        }
         className="mb-2 block text-sm font-medium leading-relaxed text-navy"
       >
         {field.label}

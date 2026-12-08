@@ -9,6 +9,11 @@ const quickLinks = [
   // Password + one-time-code protected; the lock sets that expectation before
   // the client clicks through.
   { name: "Client Questionnaire", href: "/questionnaire", locked: true },
+  {
+    name: "Healthcare Questionnaire",
+    href: "/questionnaire/healthcare",
+    locked: true,
+  },
   { name: "Contact", href: "/contact" },
 ];
 

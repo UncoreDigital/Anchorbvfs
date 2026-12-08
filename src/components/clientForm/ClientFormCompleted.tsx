@@ -13,22 +13,23 @@ import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import ClientFormShell from "./ClientFormShell";
 import { toast } from "sonner";
-import type { FormValues } from "@/lib/clientForm/schema";
+import type { FormDefinition, FormValues } from "@/lib/clientForm/schema";
 import { downloadQuestionnairePdf } from "@/lib/clientForm/pdf";
 import AnswerList from "./AnswerList";
 import type { SubmissionState } from "@/lib/clientForm/api";
 
 interface Props {
+  form: FormDefinition;
   email: string;
   submission: SubmissionState;
 }
 
 /**
  * What a client sees once their questionnaire is in: a receipt, a copy they can
- * keep, and their answers read-only. There is exactly one questionnaire per
- * email, so there is nothing here to edit or start again.
+ * keep, and their answers read-only. There is exactly one of each questionnaire
+ * per email, so there is nothing here to edit or start again.
  */
-const ClientFormCompleted = ({ email, submission }: Props) => {
+const ClientFormCompleted = ({ form, email, submission }: Props) => {
   const [downloading, setDownloading] = useState(false);
   const values: FormValues = submission.data ?? {};
 
@@ -38,6 +39,7 @@ const ClientFormCompleted = ({ email, submission }: Props) => {
       await downloadQuestionnairePdf({
         id: submission.id,
         email,
+        form_type: form.type,
         status: submission.status,
         data: values,
         updated_at: submission.updatedAt,
@@ -56,6 +58,7 @@ const ClientFormCompleted = ({ email, submission }: Props) => {
 
   return (
     <ClientFormShell
+      title={form.title}
       action={
         <Button variant="outline" size="sm" asChild>
           <Link to="/">
@@ -131,7 +134,7 @@ const ClientFormCompleted = ({ email, submission }: Props) => {
           </p>
         </div>
 
-        <AnswerList values={values} />
+        <AnswerList form={form} values={values} />
       </div>
     </motion.div>
     </ClientFormShell>
