@@ -214,6 +214,12 @@ export const staticPages: StaticPage[] = [
     summary: "The intake questionnaire clients complete at the start of an engagement.",
     keywords: "questionnaire intake client form general sector covid",
   },
+  {
+    title: "Healthcare Questionnaire",
+    href: "/questionnaire/healthcare",
+    summary: "The intake questionnaire for medical and healthcare practice valuations.",
+    keywords: "questionnaire intake healthcare medical practice doctor physician form",
+  },
   ...serviceLinks.map((service) => ({
     title: service.title,
     href: `/services/${service.slug}`,

@@ -44,10 +44,11 @@ import {
   type SessionState,
   type SubmissionState,
 } from "@/lib/clientForm/api";
-import { backupStore, type LocalBackup } from "@/lib/clientForm/storage";
 import {
-  FORM_SECTIONS,
-  REQUIRED_HINT,
+  backupStore as backupStoreFor,
+  type LocalBackup,
+} from "@/lib/clientForm/storage";
+import {
   completionStats,
   firstSectionWithError,
   isBlank,
@@ -57,6 +58,7 @@ import {
   type FieldValue,
   type FormErrors,
   type FormValues,
+  type FormDefinition,
 } from "@/lib/clientForm/schema";
 
 /** Quiet period after the last keystroke before a background save fires. */
@@ -64,11 +66,11 @@ const AUTOSAVE_DEBOUNCE_MS = 2500;
 /** Backstop so a long uninterrupted typing session still reaches the server. */
 const AUTOSAVE_INTERVAL_MS = 60_000;
 
-const REVIEW_STEP = FORM_SECTIONS.length;
-
 type SaveState = "idle" | "saving" | "saved" | "error";
 
 interface Props {
+  /** Which questionnaire is being filled in. */
+  form: FormDefinition;
   token: string;
   session: SessionState;
   /** The server rejected our token — hand control back to the gate. */
@@ -83,6 +85,7 @@ const sameValues = (a: FormValues, b: FormValues) =>
   JSON.stringify(a) === JSON.stringify(b);
 
 const ClientFormWizard = ({
+  form,
   token,
   session,
   onSessionLost,
@@ -92,11 +95,13 @@ const ClientFormWizard = ({
   const [values, setValues] = useState<FormValues>(() => {
     const initial = (session.submission?.data as FormValues) ?? {};
     // The verified address is already known — don't make them type it twice.
-    if (isBlank(initial.a_email)) {
-      return { ...initial, a_email: session.email };
+    if (isBlank(initial[form.emailFieldKey])) {
+      return { ...initial, [form.emailFieldKey]: session.email };
     }
     return initial;
   });
+  const backupStore = useMemo(() => backupStoreFor(form.type), [form.type]);
+  const REVIEW_STEP = form.sections.length;
   const [errors, setErrors] = useState<FormErrors>({});
   const [step, setStep] = useState(0);
   const [saveState, setSaveState] = useState<SaveState>("idle");
@@ -131,11 +136,11 @@ const ClientFormWizard = ({
   valuesRef.current = values;
   dirtyRef.current = dirty;
 
-  const stats = useMemo(() => completionStats(values), [values]);
-  // 92 fields re-validated on every keystroke otherwise.
+  const stats = useMemo(() => completionStats(form, values), [form, values]);
+  // Every field re-validated on every keystroke otherwise.
   const missingRequired = useMemo(
-    () => Object.keys(validateAll(values, false)),
-    [values],
+    () => Object.keys(validateAll(form, values, false)),
+    [form, values],
   );
 
   // --- Local backup --------------------------------------------------------
@@ -149,7 +154,7 @@ const ClientFormWizard = ({
       baseUpdatedAt: serverUpdatedAt.current,
       dirty,
     });
-  }, [values, dirty, session.email]);
+  }, [values, dirty, session.email, backupStore]);
 
   // Offer to restore a newer local copy exactly once, on mount.
   useEffect(() => {
@@ -246,7 +251,7 @@ const ClientFormWizard = ({
         inFlight.current = false;
       }
     },
-    [token, submitted, onSessionLost, onSubmitted, session.email],
+    [token, submitted, onSessionLost, onSubmitted, session.email, backupStore],
   );
 
   // Debounced autosave.
@@ -327,10 +332,10 @@ const ClientFormWizard = ({
   const handleSubmit = useCallback(async () => {
     if (submitting) return;
 
-    const found = validateAll(values, false);
+    const found = validateAll(form, values, false);
     if (Object.keys(found).length > 0) {
       setErrors(found);
-      const badSection = firstSectionWithError(found);
+      const badSection = firstSectionWithError(form, found);
       if (badSection >= 0) {
         setStep(badSection);
         window.scrollTo({ top: 0, behavior: "smooth" });
@@ -393,7 +398,7 @@ const ClientFormWizard = ({
       }
       if (failure.fieldErrors) {
         setErrors(failure.fieldErrors);
-        const badSection = firstSectionWithError(failure.fieldErrors);
+        const badSection = firstSectionWithError(form, failure.fieldErrors);
         if (badSection >= 0) setStep(badSection);
       }
       toast.error("Couldn't submit the questionnaire", {
@@ -403,6 +408,8 @@ const ClientFormWizard = ({
       setSubmitting(false);
     }
   }, [
+    form,
+    backupStore,
     submitting,
     values,
     persist,
@@ -493,7 +500,7 @@ const ClientFormWizard = ({
     );
   }
 
-  const currentSection = step < REVIEW_STEP ? FORM_SECTIONS[step] : null;
+  const currentSection = step < REVIEW_STEP ? form.sections[step] : null;
 
   const saveIndicator = () => {
     if (!online) {
@@ -536,6 +543,7 @@ const ClientFormWizard = ({
 
   return (
     <ClientFormShell
+      title={form.title}
       action={
         <div className="flex shrink-0 items-center gap-2">
           <span className="hidden text-xs text-slate lg:inline">
@@ -602,8 +610,8 @@ const ClientFormWizard = ({
           </div>
 
           <nav className="-mx-1 flex gap-1 overflow-x-auto pb-1 lg:mx-0 lg:flex-col lg:overflow-visible lg:pb-0">
-            {FORM_SECTIONS.map((section, index) => {
-              const sectionCount = sectionStats(section, values);
+            {form.sections.map((section, index) => {
+              const sectionCount = sectionStats(form, section, values);
               const complete =
                 sectionCount.total > 0 &&
                 sectionCount.answered === sectionCount.total;
@@ -691,13 +699,13 @@ const ClientFormWizard = ({
                   </p>
                 )}
                 <p className="mt-3 rounded-md bg-gold/10 px-3 py-2 text-xs text-navy">
-                  {REQUIRED_HINT}
+                  {form.requiredHint}
                 </p>
               </div>
 
               <div className="grid gap-6 md:grid-cols-2">
                 {currentSection.fields
-                  .filter((field) => isFieldVisible(field, values))
+                  .filter((field) => isFieldVisible(form, field, values))
                   .map((field) => (
                     <ClientFormField
                       key={field.key}
@@ -723,12 +731,12 @@ const ClientFormWizard = ({
                 <h2 className="mt-1 font-display text-2xl font-bold text-navy">
                   Review &amp; submit
                 </h2>
-                <p className="mt-2 text-sm text-slate">{REQUIRED_HINT}</p>
+                <p className="mt-2 text-sm text-slate">{form.requiredHint}</p>
               </div>
 
               <ul className="mb-6 space-y-2">
-                {FORM_SECTIONS.map((section, index) => {
-                  const count = sectionStats(section, values);
+                {form.sections.map((section, index) => {
+                  const count = sectionStats(form, section, values);
                   const complete = count.answered === count.total;
                   return (
                     <li key={section.id}>
@@ -773,7 +781,7 @@ const ClientFormWizard = ({
                         <button
                           type="button"
                           onClick={() => {
-                            const index = FORM_SECTIONS.findIndex((s) =>
+                            const index = form.sections.findIndex((s) =>
                               s.fields.some((f) => f.key === key),
                             );
                             if (index >= 0) {
@@ -784,7 +792,7 @@ const ClientFormWizard = ({
                           className="text-left text-xs text-amber-800 underline underline-offset-2 hover:text-amber-900"
                         >
                           {
-                            FORM_SECTIONS.flatMap((s) => s.fields).find(
+                            form.sections.flatMap((s) => s.fields).find(
                               (f) => f.key === key,
                             )?.label
                           }
@@ -963,7 +971,7 @@ const ClientFormWizard = ({
             Show unanswered questions
           </label>
 
-          <AnswerList values={values} includeBlanks={previewBlanks} />
+          <AnswerList form={form} values={values} includeBlanks={previewBlanks} />
 
           <div className="sticky bottom-0 -mx-6 flex flex-col gap-2 border-t border-slate-100 bg-white px-6 pt-4 sm:flex-row sm:justify-end">
             <Button variant="outline" onClick={() => setPreviewOpen(false)}>

@@ -1,8 +1,24 @@
-# Client Questionnaire (password + OTP protected)
+# Client Questionnaires (password + OTP protected)
 
-The **Company Informational Questionnaire** from
-`docs/Anchor BVFS_General Sector_Questionnaire_WITH COVID 19 Related Questions.pdf`,
-delivered as a web form at **`/questionnaire`**, linked from the site footer.
+Two questionnaires run on the same engine, both linked from the site footer:
+
+| Questionnaire | Route | Source document | Password secret |
+| --- | --- | --- | --- |
+| **Company Informational Questionnaire** (General Sector) | `/questionnaire` | `docs/Anchor BVFS_General Sector_Questionnaire_WITH COVID 19 Related Questions.pdf` | `CLIENT_FORM_PASSWORD` |
+| **Healthcare Practice Questionnaire** | `/questionnaire/healthcare` | ABVFS Practice Questionnaire (healthcare fillable PDF) | `CLIENT_FORM_HEALTHCARE_PASSWORD` |
+
+**Granting access.** Each questionnaire has its own access password, so which
+password the firm gives a client decides which questionnaire they can open.
+Codes and sessions are bound to one questionnaire: a healthcare code or session
+can never read or write a general record, and vice versa. A client given both
+passwords can complete both — one of each per email address.
+
+**No hard-coded years.** The paper healthcare form prints 2021–2026. The web
+form never does: per-year tables have a **Year** column the client fills in,
+and single-year questions say "current year" / "last year", so nothing needs
+updating each January.
+
+Everything below applies to both questionnaires unless it says otherwise.
 
 Access is gated twice: a shared **access password** the firm gives to clients,
 plus a **one-time code** emailed to the address the client types in. Because the
@@ -10,7 +26,7 @@ form is long, it saves drafts and can be resumed later from any device.
 
 **Two rules govern the lifecycle:**
 
-- **One questionnaire per email address, permanently.** The draft row is flipped
+- **One questionnaire of each type per email address, permanently.** The draft row is flipped
   to `submitted` in place. A client who verifies again after submitting sees
   their answers **read-only**, with a PDF copy to download — there is no way to
   edit or to start a second one.
@@ -42,19 +58,23 @@ form is long, it saves drafts and can be resumed later from any device.
 | `src/components/clientForm/ClientFormField.tsx` | Renders one question. |
 | `src/components/clientForm/AutoGrowTextarea.tsx` | Answer box that grows with the text and is still manually resizable. |
 | `src/components/clientForm/ClientFormTable.tsx` | Add/remove-row editor for the questionnaire's tabular questions. |
-| `src/lib/clientForm/schema.ts` | **All questions live here.** Also the shared validation. |
+| `src/lib/clientForm/schema.ts` | Shared types, field helpers and validation for every questionnaire. |
+| `src/lib/clientForm/forms/general.ts` | **General Sector questions.** |
+| `src/lib/clientForm/forms/healthcare.ts` | **Healthcare Practice questions.** |
+| `src/lib/clientForm/forms/index.ts` | Registry: `FORMS`, `getForm(type)`. |
 | `src/lib/clientForm/api.ts` | Typed client for the Edge Function. |
 | `src/lib/clientForm/storage.ts` | Session token + local answer backup. |
 | `src/hooks/useClientFormSession.ts` | Restores / drops the access token. |
-| Footer entry **"Client Questionnaire"** (with a lock icon). |
+| Footer entries **"Client Questionnaire"** and **"Healthcare Questionnaire"** (lock icons). |
 
 **Admin**
 
 - `src/pages/admin/questionnaires/ManageQuestionnaires.tsx` — the
   **Questionnaires** section at **`/admin/questionnaires`**, sitting alongside
   Leads and Document Uploads in the sidebar. It has:
-  - **Search** by email and a status filter (All / Submitted / Draft), plus
-    sortable columns and pagination.
+  - **Search** by email, a status filter (All / Submitted / Draft) and a
+    questionnaire filter (All / General / Healthcare), plus sortable columns
+    and pagination.
   - A **list** showing last activity, email, status badge and an
     "answered / total" completion count.
   - An **eye / View** button opening the full response, every answer grouped
@@ -87,25 +107,34 @@ are rendered as real bordered tables that break across pages correctly.
 **Backend**
 
 - `supabase/migrations/20260815_client_form.sql` — tables, RLS, rate limiting.
+- `supabase/migrations/20261208_client_form_types.sql` — adds `form_type` to
+  submissions, codes and sessions; uniqueness becomes one per email per type.
 - `supabase/functions/client-form/index.ts` — the entire protected API.
-- `supabase/functions/client-form/schema.ts` — generated copy of the questions
-  (see [Editing the questions](#editing-the-questions)).
+- `supabase/functions/client-form/schema.ts` and `forms/*.ts` — generated
+  copies of the questions (see [Editing the questions](#editing-the-questions)).
 
 ---
 
 ## One-time setup (required before it works)
 
-### 1. Run the migration
+### 1. Run the migrations
 
 Open the Supabase **SQL Editor** for the project this site uses
-(`VITE_SUPABASE_URL`) and run
-`supabase/migrations/20260815_client_form.sql`.
+(`VITE_SUPABASE_URL`) and run, in order:
+
+1. `supabase/migrations/20260815_client_form.sql`
+2. `supabase/migrations/20261208_client_form_types.sql`
+
+**Order matters when upgrading:** run the second migration *before* deploying
+the updated function (it reads `form_type`), and deploy the function before
+the site. Existing rows are labelled `general` automatically.
 
 ### 2. Set the secrets
 
 ```bash
 supabase secrets set \
-  CLIENT_FORM_PASSWORD='the-password-you-give-clients' \
+  CLIENT_FORM_PASSWORD='the-password-you-give-general-clients' \
+  CLIENT_FORM_HEALTHCARE_PASSWORD='the-password-you-give-healthcare-clients' \
   CLIENT_FORM_OTP_PEPPER="$(openssl rand -hex 32)" \
   SMTP_HOST='smtp.gmail.com' \
   SMTP_PORT='465' \
@@ -117,7 +146,8 @@ supabase secrets set \
 
 | Secret | Required | Notes |
 | --- | --- | --- |
-| `CLIENT_FORM_PASSWORD` | yes | The single shared password. Change it any time by re-running `supabase secrets set` — no redeploy needed. |
+| `CLIENT_FORM_PASSWORD` | yes | Password for the General Sector questionnaire. Change it any time by re-running `supabase secrets set` — no redeploy needed. |
+| `CLIENT_FORM_HEALTHCARE_PASSWORD` | for healthcare | Password for the Healthcare questionnaire. **Must differ from the general one** — if they match, either password opens both. Unset, the healthcare page answers "not available right now" and the general one keeps working. |
 | `CLIENT_FORM_OTP_PEPPER` | yes | Random 32-byte hex. Keys the HMAC that protects stored codes. **Changing it invalidates every code in flight** (harmless — clients just request a new one). |
 | `SMTP_*` | yes | Same mailbox the existing `lead-notification` function uses. |
 | `CLIENT_FORM_NOTIFY_EMAIL` | no | Where completed questionnaires are emailed. Falls back to `NOTIFICATION_EMAIL`. |
@@ -126,8 +156,9 @@ supabase secrets set \
 
 `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are injected automatically.
 
-If `CLIENT_FORM_PASSWORD` or `CLIENT_FORM_OTP_PEPPER` is missing the function
-returns a clean "not available right now" rather than failing open.
+If `CLIENT_FORM_OTP_PEPPER` is missing the function returns a clean "not
+available right now" rather than failing open; a missing questionnaire password
+closes just that questionnaire.
 
 ### 3. Deploy the function
 
@@ -278,14 +309,16 @@ opportunistically (~2% of requests); schedule it with `pg_cron` if you prefer.
 
 ## Editing the questions
 
-All questions live in **`src/lib/clientForm/schema.ts`**. After changing it:
+Questions live in **`src/lib/clientForm/forms/general.ts`** and
+**`src/lib/clientForm/forms/healthcare.ts`**; shared helpers in
+`src/lib/clientForm/schema.ts`. After changing any of them:
 
 ```bash
 npm run sync:client-form-schema
 supabase functions deploy client-form
 ```
 
-That copies the file to `supabase/functions/client-form/schema.ts` so the server
+That copies them into `supabase/functions/client-form/` so the server
 validates against the same definition the browser renders. **The copy is
 generated — don't edit it directly.**
 
@@ -293,11 +326,19 @@ Notes:
 
 - `key` values are the storage keys inside `client_form_submissions.data`.
   Renaming a key orphans answers already saved under the old name. Add a new
-  field instead, and bump `FORM_SCHEMA_VERSION` if the meaning of the form
-  changes materially (the version is stored per submission).
+  field instead, and bump that form's `schemaVersion` if its meaning changes
+  materially (the version is stored per submission).
 - `type: "textarea"` is the resizable long-answer box; `"table"` is the
-  add/remove-row grid; `"radio"`, `"text"`, `"email"` and `"tel"` are also
-  available.
+  add/remove-row grid (wide tables scroll sideways on desktop and stack on
+  mobile); `"checkboxes"` is a tick-all-that-apply group, stored as a
+  comma-separated list of option values; `"radio"`, `"text"`, `"email"` and
+  `"tel"` are also available.
+- **Never put a calendar year in a label.** Use a `Year` column, or "current
+  year" / "last year".
+- Adding a third questionnaire: add a file under `forms/`, register it in
+  `forms/index.ts`, add its type to `FORM_TYPES` in `schema.ts` and to the
+  `form_type` check constraint, give it a password secret in the function's
+  `ACCESS_PASSWORDS`, a route in `App.tsx` and a footer link.
 - `showWhen` hides a question until another one has a given answer (used for
   G.8's follow-up). Hidden questions are never required and are skipped by both
   validators.
@@ -306,8 +347,9 @@ Notes:
 
 ## How it flows
 
-1. Client clicks **Client Questionnaire** in the footer.
-2. They enter their email and the shared access password.
+1. Client clicks **Client Questionnaire** or **Healthcare Questionnaire** in
+   the footer.
+2. They enter their email and the access password for that questionnaire.
 3. The function verifies the password and emails a 6-digit code.
 4. They enter the code; the function issues a 7-day session token and the form
    takes over the screen.

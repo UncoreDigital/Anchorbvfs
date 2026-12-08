@@ -4,9 +4,14 @@
 // The browser holds nothing but an opaque session token. The shared password,
 // the passcodes, the SMTP credentials and the service-role key all live here.
 //
+// Hosts every questionnaire in ./forms (General Sector, Healthcare Practice).
+// Each has its own access password: which password the firm hands a client is
+// what grants them that questionnaire. Codes and sessions are bound to one
+// form type, so access to one never opens the other.
+//
 // Actions (POST { action, ... }):
-//   request-otp  { email, password }                -> emails a 6-digit code
-//   verify-otp   { email, code }                    -> { token, draft, ... }
+//   request-otp  { formType, email, password }      -> emails a 6-digit code
+//   verify-otp   { formType, email, code }          -> { token, draft, ... }
 //   session      { token }                          -> { draft, lastSubmission }
 //   save-draft   { token, data, expectedUpdatedAt } -> { updatedAt }
 //   submit       { token, data, expectedUpdatedAt } -> { id, submittedAt }
@@ -15,8 +20,9 @@
 //
 // Deploy:
 //   supabase functions deploy client-form
-// Secrets (see docs/CLIENT_FORM.md):
-//   supabase secrets set CLIENT_FORM_PASSWORD=... CLIENT_FORM_OTP_PEPPER=... \
+// Secrets (see docs/CLIENT_QUESTIONNAIRE.md):
+//   supabase secrets set CLIENT_FORM_PASSWORD=... \
+//     CLIENT_FORM_HEALTHCARE_PASSWORD=... CLIENT_FORM_OTP_PEPPER=... \
 //     SMTP_HOST=... SMTP_PORT=465 SMTP_USER=... SMTP_PASS=... \
 //     CLIENT_FORM_NOTIFY_EMAIL=...
 // ============================================================================
@@ -24,19 +30,22 @@
 import { createClient } from "npm:@supabase/supabase-js@2.89.0";
 import nodemailer from "npm:nodemailer@6.9.7";
 import {
-  FORM_SCHEMA_VERSION,
-  FORM_SECTIONS,
+  FORM_TYPES,
   displayValue,
   isBlank,
   isFieldVisible,
+  isFormType,
   isTableRows,
   rowHasContent,
   sanitizeValues,
   validateAll,
   type FieldDef,
   type FieldValue,
+  type FormDefinition,
+  type FormType,
   type FormValues,
 } from "./schema.ts";
+import { getForm } from "./forms/index.ts";
 
 // --- Tunables ---------------------------------------------------------------
 
@@ -66,7 +75,11 @@ const LIMITS = {
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
-const ACCESS_PASSWORD = Deno.env.get("CLIENT_FORM_PASSWORD") ?? "";
+/** One password per questionnaire. An unset one closes that questionnaire. */
+const ACCESS_PASSWORDS: Record<FormType, string> = {
+  general: Deno.env.get("CLIENT_FORM_PASSWORD") ?? "",
+  healthcare: Deno.env.get("CLIENT_FORM_HEALTHCARE_PASSWORD") ?? "",
+};
 const OTP_PEPPER = Deno.env.get("CLIENT_FORM_OTP_PEPPER") ?? "";
 
 const SMTP_HOST = Deno.env.get("SMTP_HOST") ?? "smtp.gmail.com";
@@ -239,6 +252,15 @@ function normalizeEmail(raw: unknown): string | null {
   return email;
 }
 
+/**
+ * Requests from a page cached before questionnaires had types send no
+ * `formType`; those were all General Sector. Anything else unknown is refused.
+ */
+function parseFormType(raw: unknown): FormType | null {
+  if (raw === undefined || raw === null || raw === "") return "general";
+  return isFormType(raw) ? raw : null;
+}
+
 function maskEmail(email: string): string {
   const [local, domain] = email.split("@");
   if (!domain) return email;
@@ -311,11 +333,11 @@ async function sendMail(to: string, subject: string, html: string) {
   });
 }
 
-function otpEmail(code: string): string {
+function otpEmail(form: FormDefinition, code: string): string {
   return wrap(
     "Your access code",
     `
-      <p style="font-size:16px;">Use this code to open the Anchor client questionnaire:</p>
+      <p style="font-size:16px;">Use this code to open the Anchor ${escapeHtml(form.title)}:</p>
       <p style="font-size:34px; letter-spacing:10px; font-weight:bold; color:#0b1c3e; text-align:center; margin:28px 0;">${escapeHtml(code)}</p>
       <p style="font-size:14px; color:#555;">The code expires in ${OTP_TTL_SECONDS / 60} minutes and can be used once.</p>
       <p style="font-size:14px; color:#555;">If you didn't request this, you can ignore this email — no one can reach the questionnaire without both the access password and this code.</p>
@@ -353,10 +375,14 @@ function answerHtml(field: FieldDef, value: FieldValue): string {
 }
 
 /** Full answer set, grouped by section, for the internal notification. */
-function submissionEmail(email: string, values: FormValues): string {
-  const sections = FORM_SECTIONS.map((section) => {
+function submissionEmail(
+  form: FormDefinition,
+  email: string,
+  values: FormValues,
+): string {
+  const sections = form.sections.map((section) => {
     const answers = section.fields
-      .filter((field) => isFieldVisible(field, values))
+      .filter((field) => isFieldVisible(form, field, values))
       .filter((field) => !isBlank(values[field.key]))
       .map(
         (field) => `
@@ -375,17 +401,17 @@ function submissionEmail(email: string, values: FormValues): string {
   }).join("");
 
   return wrap(
-    "New Client Questionnaire",
+    `New ${form.title}`,
     `<p style="font-size:15px;">Submitted by <strong>${escapeHtml(email)}</strong>.</p>
      ${sections || "<p>(no answers recorded)</p>"}
      <p style="font-size:13px; color:#666; margin-top:24px;">The full response is also available under <strong>Admin → Questionnaires</strong>.</p>`,
   );
 }
 
-function confirmationEmail(): string {
+function confirmationEmail(form: FormDefinition): string {
   return wrap(
     "We've received your questionnaire",
-    `<p style="font-size:15px;">Thank you — your completed questionnaire has reached our team and we'll review it shortly.</p>
+    `<p style="font-size:15px;">Thank you — your completed ${escapeHtml(form.title)} has reached our team and we'll review it shortly.</p>
      <p style="font-size:15px;">If you still need to send supporting documents (financial statements, tax returns, corporate records), you can upload them securely here:</p>
      <p style="margin:20px 0;"><a href="${escapeHtml(SITE_URL)}/upload" style="background:#c5a47e; color:#0b1c3e; padding:12px 20px; border-radius:6px; text-decoration:none; font-weight:bold;">Upload documents</a></p>
      <p style="font-size:13px; color:#666;">Questions? Reply to this email or call (239) 919-3092.</p>`,
@@ -397,6 +423,7 @@ function confirmationEmail(): string {
 interface SessionRow {
   id: string;
   email: string;
+  form_type: FormType;
   expires_at: string;
 }
 
@@ -411,7 +438,7 @@ async function resolveSession(
   const tokenHash = await sha256Hex(token);
   const { data, error } = await admin
     .from("client_form_sessions")
-    .select("id, email, expires_at, revoked_at")
+    .select("id, email, form_type, expires_at, revoked_at")
     .eq("token_hash", tokenHash)
     .maybeSingle();
 
@@ -419,7 +446,9 @@ async function resolveSession(
     console.error("session lookup failed", error);
     return { error: "SERVER_ERROR" };
   }
-  if (!data || data.revoked_at) return { error: "SESSION_INVALID" };
+  if (!data || data.revoked_at || !isFormType(data.form_type)) {
+    return { error: "SESSION_INVALID" };
+  }
   if (new Date(data.expires_at).getTime() <= Date.now()) {
     return { error: "SESSION_EXPIRED" };
   }
@@ -431,19 +460,28 @@ async function resolveSession(
     .eq("id", data.id)
     .then(undefined, (e: unknown) => console.error("heartbeat failed", e));
 
-  return { session: { id: data.id, email: data.email, expires_at: data.expires_at } };
+  return {
+    session: {
+      id: data.id,
+      email: data.email,
+      form_type: data.form_type,
+      expires_at: data.expires_at,
+    },
+  };
 }
 
 /**
- * One row per email, for good — a draft becomes the submission in place. The
- * caller decides what to do with it based on `status`: 'draft' reopens the
- * form, 'submitted' means the client can only read their answers back.
+ * One row per email per questionnaire, for good — a draft becomes the
+ * submission in place. The caller decides what to do with it based on
+ * `status`: 'draft' reopens the form, 'submitted' means the client can only
+ * read their answers back.
  */
-async function loadState(email: string) {
+async function loadState(email: string, formType: FormType) {
   const { data, error } = await admin
     .from("client_form_submissions")
     .select("id, status, data, updated_at, submitted_at, schema_version")
     .eq("email", email)
+    .eq("form_type", formType)
     .maybeSingle();
 
   if (error) console.error("submission lookup failed", error);
@@ -469,6 +507,22 @@ async function handleRequestOtp(
   req: Request,
   origin: string | null,
 ): Promise<Response> {
+  const formType = parseFormType(body.formType);
+  if (!formType) {
+    return fail(origin, 400, "BAD_REQUEST", "Unknown questionnaire.");
+  }
+  const accessPassword = ACCESS_PASSWORDS[formType];
+  if (!accessPassword) {
+    console.error(`client-form: no access password set for "${formType}"`);
+    return fail(
+      origin,
+      503,
+      "NOT_CONFIGURED",
+      "This questionnaire isn't available right now. Please contact us directly.",
+    );
+  }
+  const form = getForm(formType);
+
   const email = normalizeEmail(body.email);
   if (!email) {
     return fail(origin, 400, "INVALID_EMAIL", "Enter a valid email address.");
@@ -494,7 +548,7 @@ async function handleRequestOtp(
   // order were reversed, anyone who knew a client's address could burn that
   // client's 5-codes-per-hour budget with junk passwords and lock them out of
   // their own questionnaire. Password guessing is bounded per IP instead.
-  if (!(await secretsMatch(password, ACCESS_PASSWORD))) {
+  if (!(await secretsMatch(password, accessPassword))) {
     const guessLimit = await rateLimit(
       `pw-fail:${ipHash}`,
       LIMITS.badPasswordPerIp,
@@ -532,6 +586,7 @@ async function handleRequestOtp(
     .from("client_form_otps")
     .select("created_at")
     .eq("email", email)
+    .eq("form_type", formType)
     .is("consumed_at", null)
     .gt("expires_at", new Date().toISOString())
     .order("created_at", { ascending: false })
@@ -551,11 +606,12 @@ async function handleRequestOtp(
     }
   }
 
-  // Only the newest code may ever be valid.
+  // Only the newest code for this questionnaire may ever be valid.
   await admin
     .from("client_form_otps")
     .update({ consumed_at: new Date().toISOString() })
     .eq("email", email)
+    .eq("form_type", formType)
     .is("consumed_at", null);
 
   const code = randomCode();
@@ -565,6 +621,7 @@ async function handleRequestOtp(
     .from("client_form_otps")
     .insert({
       email,
+      form_type: formType,
       code_hash: await hmacHex(OTP_PEPPER, `${email}:${code}`),
       expires_at: expiresAt.toISOString(),
       ip_hash: ipHash,
@@ -577,7 +634,11 @@ async function handleRequestOtp(
   }
 
   try {
-    await sendMail(email, "Your Anchor questionnaire access code", otpEmail(code));
+    await sendMail(
+      email,
+      `Your Anchor ${form.shortTitle.toLowerCase()} access code`,
+      otpEmail(form, code),
+    );
   } catch (error) {
     // Don't leave a live code the client never received.
     await admin.from("client_form_otps").delete().eq("id", inserted.id);
@@ -611,6 +672,11 @@ async function handleVerifyOtp(
   req: Request,
   origin: string | null,
 ): Promise<Response> {
+  const formType = parseFormType(body.formType);
+  if (!formType) {
+    return fail(origin, 400, "BAD_REQUEST", "Unknown questionnaire.");
+  }
+  const form = getForm(formType);
   const email = normalizeEmail(body.email);
   const code = typeof body.code === "string" ? body.code.trim() : "";
 
@@ -647,6 +713,7 @@ async function handleVerifyOtp(
     .from("client_form_otps")
     .select("id, code_hash, expires_at, attempts")
     .eq("email", email)
+    .eq("form_type", formType)
     .is("consumed_at", null)
     .order("created_at", { ascending: false })
     .limit(1)
@@ -722,6 +789,7 @@ async function handleVerifyOtp(
     .insert({
       token_hash: await sha256Hex(token),
       email,
+      form_type: formType,
       expires_at: expiresAt.toISOString(),
       ip_hash: ipHash,
       user_agent: (req.headers.get("user-agent") ?? "").slice(0, 300),
@@ -731,14 +799,15 @@ async function handleVerifyOtp(
     return serverError(origin, "session-insert", sessionError, "Could not start your session.");
   }
 
-  const state = await loadState(email);
+  const state = await loadState(email, formType);
   return json(
     {
       ok: true,
       token,
       email,
+      formType,
       expiresAt: expiresAt.toISOString(),
-      schemaVersion: FORM_SCHEMA_VERSION,
+      schemaVersion: form.schemaVersion,
       ...state,
     },
     200,
@@ -768,13 +837,15 @@ async function handleSession(
 ): Promise<Response> {
   const result = await resolveSession(body.token);
   if (result.error) return sessionFailure(origin, result.error);
-  const state = await loadState(result.session.email);
+  const { email, form_type: formType } = result.session;
+  const state = await loadState(email, formType);
   return json(
     {
       ok: true,
-      email: result.session.email,
+      email,
+      formType,
       expiresAt: result.session.expires_at,
-      schemaVersion: FORM_SCHEMA_VERSION,
+      schemaVersion: getForm(formType).schemaVersion,
       ...state,
     },
     200,
@@ -791,6 +862,7 @@ async function prepareWrite(
   | {
       response?: undefined;
       email: string;
+      form: FormDefinition;
       values: FormValues;
       draft: { id: string; updated_at: string } | null;
     }
@@ -800,13 +872,17 @@ async function prepareWrite(
     return { response: sessionFailure(origin, result.error) };
   }
 
+  // The session decides which questionnaire is being written — never the
+  // request body, so a healthcare session can't write a general record.
   const email = result.session.email;
-  const values = sanitizeValues(body.data);
+  const form = getForm(result.session.form_type);
+  const values = sanitizeValues(form, body.data);
 
   const { data: existing, error } = await admin
     .from("client_form_submissions")
     .select("id, status, updated_at")
     .eq("email", email)
+    .eq("form_type", form.type)
     .maybeSingle();
 
   if (error) {
@@ -816,7 +892,7 @@ async function prepareWrite(
   // One questionnaire per email. Once it is in, it is read-only — no further
   // edits and no second submission from the same address.
   if (existing && existing.status === "submitted") {
-    const state = await loadState(email);
+    const state = await loadState(email, form.type);
     return {
       response: json(
         {
@@ -842,7 +918,7 @@ async function prepareWrite(
     typeof expected === "string" &&
     new Date(expected).getTime() !== new Date(draft.updated_at).getTime()
   ) {
-    const state = await loadState(email);
+    const state = await loadState(email, form.type);
     return {
       response: json(
         {
@@ -860,7 +936,7 @@ async function prepareWrite(
     };
   }
 
-  return { email, values, draft };
+  return { email, form, values, draft };
 }
 
 async function handleSaveDraft(
@@ -869,7 +945,7 @@ async function handleSaveDraft(
 ): Promise<Response> {
   const prepared = await prepareWrite(body, origin);
   if (prepared.response) return prepared.response;
-  const { email, values, draft } = prepared;
+  const { email, form, values, draft } = prepared;
 
   const limit = await rateLimit(`save:${email}`, LIMITS.savePerEmail);
   if (!limit.allowed) {
@@ -880,9 +956,10 @@ async function handleSaveDraft(
 
   const payload = {
     email,
+    form_type: form.type,
     status: "draft",
     data: values,
-    schema_version: FORM_SCHEMA_VERSION,
+    schema_version: form.schemaVersion,
   };
 
   if (draft) {
@@ -913,12 +990,13 @@ async function handleSaveDraft(
         .from("client_form_submissions")
         .select("id, status")
         .eq("email", email)
+        .eq("form_type", form.type)
         .maybeSingle();
 
       // That other tab may have submitted rather than saved — in which case
       // this draft write must not resurrect an editable row.
       if (existing?.status === "submitted") {
-        const state = await loadState(email);
+        const state = await loadState(email, form.type);
         return json(
           {
             ok: false,
@@ -963,7 +1041,7 @@ async function handleSubmit(
 ): Promise<Response> {
   const prepared = await prepareWrite(body, origin);
   if (prepared.response) return prepared.response;
-  const { email, values, draft } = prepared;
+  const { email, form, values, draft } = prepared;
 
   const limit = await rateLimit(`submit:${email}`, LIMITS.submitPerEmail);
   if (!limit.allowed) {
@@ -972,7 +1050,7 @@ async function handleSubmit(
     });
   }
 
-  const fieldErrors = validateAll(values, false);
+  const fieldErrors = validateAll(form, values, false);
   if (Object.keys(fieldErrors).length > 0) {
     return json(
       {
@@ -991,9 +1069,10 @@ async function handleSubmit(
   const submittedAt = new Date().toISOString();
   const payload = {
     email,
+    form_type: form.type,
     status: "submitted",
     data: values,
-    schema_version: FORM_SCHEMA_VERSION,
+    schema_version: form.schemaVersion,
     submitted_at: submittedAt,
   };
 
@@ -1046,6 +1125,7 @@ async function handleSubmit(
           .from("client_form_submissions")
           .select("id, submitted_at")
           .eq("email", email)
+          .eq("form_type", form.type)
           .maybeSingle();
         if (existing) {
           return json(
@@ -1074,8 +1154,8 @@ async function handleSubmit(
     if (NOTIFY_EMAIL) {
       await sendMail(
         NOTIFY_EMAIL,
-        `New Client Questionnaire from ${email}`,
-        submissionEmail(email, values),
+        `New ${form.title} from ${email}`,
+        submissionEmail(form, email, values),
       );
     }
   } catch (error) {
@@ -1085,7 +1165,7 @@ async function handleSubmit(
     await sendMail(
       email,
       "We've received your questionnaire — Anchor Business Valuations",
-      confirmationEmail(),
+      confirmationEmail(form),
     );
   } catch (error) {
     console.error("confirmation email failed", error);
@@ -1109,7 +1189,12 @@ async function handleHealth(
   origin: string | null,
 ): Promise<Response> {
   const password = typeof body.password === "string" ? body.password : "";
-  if (!(await secretsMatch(password, ACCESS_PASSWORD))) {
+  let authorised = false;
+  for (const type of FORM_TYPES) {
+    const expected = ACCESS_PASSWORDS[type];
+    if (expected && (await secretsMatch(password, expected))) authorised = true;
+  }
+  if (!authorised) {
     return fail(origin, 401, "BAD_CREDENTIALS", "That access password isn't correct.");
   }
 
@@ -1118,7 +1203,8 @@ async function handleHealth(
   const missing = [
     ["SUPABASE_URL", SUPABASE_URL],
     ["SUPABASE_SERVICE_ROLE_KEY", SERVICE_ROLE_KEY],
-    ["CLIENT_FORM_PASSWORD", ACCESS_PASSWORD],
+    ["CLIENT_FORM_PASSWORD", ACCESS_PASSWORDS.general],
+    ["CLIENT_FORM_HEALTHCARE_PASSWORD", ACCESS_PASSWORDS.healthcare],
     ["CLIENT_FORM_OTP_PEPPER", OTP_PEPPER],
     ["SMTP_USER", SMTP_USER],
     ["SMTP_PASS", SMTP_PASS],
@@ -1197,9 +1283,11 @@ Deno.serve(async (req) => {
     return fail(origin, 405, "METHOD_NOT_ALLOWED", "Use POST.");
   }
 
-  if (!SERVICE_ROLE_KEY || !ACCESS_PASSWORD || !OTP_PEPPER) {
+  // Per-questionnaire passwords are checked in request-otp, so one missing
+  // password closes only its own questionnaire.
+  if (!SERVICE_ROLE_KEY || !OTP_PEPPER) {
     console.error(
-      "client-form is missing required secrets: CLIENT_FORM_PASSWORD / CLIENT_FORM_OTP_PEPPER / SUPABASE_SERVICE_ROLE_KEY",
+      "client-form is missing required secrets: CLIENT_FORM_OTP_PEPPER / SUPABASE_SERVICE_ROLE_KEY",
     );
     return fail(
       origin,

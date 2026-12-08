@@ -5,19 +5,22 @@
 // the admin bundle only pays for it when someone actually clicks Download.
 
 import {
-  FORM_SECTIONS,
   displayValue,
   isBlank,
   isFieldVisible,
   isTableRows,
   rowHasContent,
+  subjectName,
   type FieldDef,
   type FormValues,
 } from "./schema";
+import { getForm } from "./forms";
 
 export interface QuestionnaireRecord {
   id: string;
   email: string;
+  /** Which questionnaire; absent on rows from before there was a choice. */
+  form_type?: string;
   status: string;
   data: FormValues;
   /** Absent on the client-facing copy, which never loads the started date. */
@@ -56,13 +59,6 @@ function safeFilePart(value: string): string {
   );
 }
 
-/** Prefer the company name the client typed; fall back to their email. */
-function subjectName(record: QuestionnaireRecord): string {
-  const company = record.data?.b_legal_name;
-  if (typeof company === "string" && company.trim()) return company.trim();
-  return record.email.split("@")[0];
-}
-
 /**
  * Builds the document and returns it with its filename. Kept separate from the
  * download so the rendering can be exercised without a browser.
@@ -72,6 +68,8 @@ export async function buildQuestionnairePdf(
   options: { includeBlanks?: boolean } = {},
 ) {
   const { includeBlanks = false } = options;
+  const form = getForm(record.form_type);
+  const subject = subjectName(form, record.data, record.email);
 
   const [{ jsPDF }, { default: autoTable }] = await Promise.all([
     import("jspdf"),
@@ -121,7 +119,7 @@ export async function buildQuestionnairePdf(
   doc.setFont("helvetica", "bold");
   doc.setFontSize(15);
   doc.setTextColor(...NAVY);
-  doc.text("COMPANY INFORMATIONAL QUESTIONNAIRE", PAGE_MARGIN, y);
+  doc.text(form.title.toUpperCase(), PAGE_MARGIN, y);
   y += 20;
 
   doc.setDrawColor(...GOLD);
@@ -130,7 +128,7 @@ export async function buildQuestionnairePdf(
   y += 22;
 
   const metaRows: Array<[string, string]> = [
-    ["Company", subjectName(record)],
+    [form.subjectLabel, subject],
     ["Submitted by", record.email],
     [
       "Status",
@@ -167,9 +165,9 @@ export async function buildQuestionnairePdf(
 
   const values = record.data ?? {};
 
-  for (const section of FORM_SECTIONS) {
+  for (const section of form.sections) {
     const fields = section.fields
-      .filter((field) => isFieldVisible(field, values))
+      .filter((field) => isFieldVisible(form, field, values))
       .filter((field) => includeBlanks || !isBlank(values[field.key]));
 
     if (fields.length === 0) continue;
@@ -278,15 +276,12 @@ export async function buildQuestionnairePdf(
       pageHeight - 30,
       { align: "right" },
     );
-    doc.text(
-      "Company Informational Questionnaire",
-      PAGE_MARGIN,
-      pageHeight - 30,
-    );
+    doc.text(form.title, PAGE_MARGIN, pageHeight - 30);
   }
 
   const stamp = (record.submitted_at ?? record.updated_at).slice(0, 10);
-  const filename = `Questionnaire-${safeFilePart(subjectName(record))}-${stamp}.pdf`;
+  const prefix = form.type === "general" ? "Questionnaire" : "Healthcare-Questionnaire";
+  const filename = `${prefix}-${safeFilePart(subject)}-${stamp}.pdf`;
 
   return { doc, filename };
 }

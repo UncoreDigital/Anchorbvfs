@@ -25,6 +25,7 @@ import {
   ALLOWED_FORMATS_LABEL,
   formatBytes,
   isAllowedFile,
+  uploadContentType,
   sanitizeFileName,
   type UploadedFile,
 } from "@/lib/documentUpload";
@@ -152,7 +153,7 @@ const DocumentUploadForm = () => {
         const { error: uploadError } = await supabase.storage
           .from(UPLOAD_BUCKET)
           .upload(path, file, {
-            contentType: file.type || "application/octet-stream",
+            contentType: uploadContentType(file),
             upsert: false,
           });
 
@@ -162,7 +163,7 @@ const DocumentUploadForm = () => {
           name: file.name,
           path,
           size: file.size,
-          type: file.type,
+          type: uploadContentType(file),
         });
         setProgress(Math.round(((i + 1) / files.length) * 100));
       }

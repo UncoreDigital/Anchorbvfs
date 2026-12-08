@@ -8,10 +8,19 @@
 // Every access is wrapped: Safari in private mode and browsers with storage
 // disabled throw on both read and write, and the form must still work.
 
-import type { FormValues } from "./schema";
+import type { FormType, FormValues } from "./schema";
 
-const TOKEN_KEY = "abvfs.clientForm.token";
-const BACKUP_PREFIX = "abvfs.clientForm.backup.";
+// Each questionnaire keeps its own token and backups, so a client given both
+// can have both open without one signing the other out. The general keys keep
+// their original names so sessions and backups from before survive.
+const TOKEN_KEY: Record<FormType, string> = {
+  general: "abvfs.clientForm.token",
+  healthcare: "abvfs.clientForm.healthcare.token",
+};
+const BACKUP_PREFIX: Record<FormType, string> = {
+  general: "abvfs.clientForm.backup.",
+  healthcare: "abvfs.clientForm.healthcare.backup.",
+};
 
 /** Backups older than this are stale enough to be worth discarding. */
 const BACKUP_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -40,11 +49,14 @@ function safeRemove(key: string): void {
   }
 }
 
-export const tokenStore = {
-  get: () => safeGet(TOKEN_KEY),
-  set: (token: string) => safeSet(TOKEN_KEY, token),
-  clear: () => safeRemove(TOKEN_KEY),
-};
+export function tokenStore(formType: FormType) {
+  const key = TOKEN_KEY[formType];
+  return {
+    get: () => safeGet(key),
+    set: (token: string) => safeSet(key, token),
+    clear: () => safeRemove(key),
+  };
+}
 
 export interface LocalBackup {
   data: FormValues;
@@ -56,32 +68,33 @@ export interface LocalBackup {
   dirty: boolean;
 }
 
-function backupKey(email: string): string {
-  return `${BACKUP_PREFIX}${email.toLowerCase()}`;
-}
+export function backupStore(formType: FormType) {
+  const backupKey = (email: string) =>
+    `${BACKUP_PREFIX[formType]}${email.toLowerCase()}`;
 
-export const backupStore = {
-  read(email: string): LocalBackup | null {
-    const raw = safeGet(backupKey(email));
-    if (!raw) return null;
-    try {
-      const parsed = JSON.parse(raw) as LocalBackup;
-      if (!parsed || typeof parsed !== "object" || !parsed.data) return null;
-      if (Date.now() - new Date(parsed.savedAt).getTime() > BACKUP_TTL_MS) {
-        safeRemove(backupKey(email));
+  return {
+    read(email: string): LocalBackup | null {
+      const raw = safeGet(backupKey(email));
+      if (!raw) return null;
+      try {
+        const parsed = JSON.parse(raw) as LocalBackup;
+        if (!parsed || typeof parsed !== "object" || !parsed.data) return null;
+        if (Date.now() - new Date(parsed.savedAt).getTime() > BACKUP_TTL_MS) {
+          safeRemove(backupKey(email));
+          return null;
+        }
+        return parsed;
+      } catch {
         return null;
       }
-      return parsed;
-    } catch {
-      return null;
-    }
-  },
+    },
 
-  write(email: string, backup: LocalBackup): void {
-    safeSet(backupKey(email), JSON.stringify(backup));
-  },
+    write(email: string, backup: LocalBackup): void {
+      safeSet(backupKey(email), JSON.stringify(backup));
+    },
 
-  clear(email: string): void {
-    safeRemove(backupKey(email));
-  },
-};
+    clear(email: string): void {
+      safeRemove(backupKey(email));
+    },
+  };
+}

@@ -1,5 +1,4 @@
 import {
-  FORM_SECTIONS,
   displayValue,
   isBlank,
   isFieldVisible,
@@ -7,6 +6,7 @@ import {
   rowHasContent,
   type FieldDef,
   type FieldValue,
+  type FormDefinition,
   type FormValues,
 } from "@/lib/clientForm/schema";
 
@@ -58,6 +58,7 @@ const Answer = ({ field, value }: { field: FieldDef; value: FieldValue }) => {
 };
 
 interface Props {
+  form: FormDefinition;
   values: FormValues;
   /**
    * false hides unanswered questions — useful in Preview, where the point is
@@ -67,11 +68,11 @@ interface Props {
 }
 
 /** Read-only rendering of the whole questionnaire, grouped by section. */
-const AnswerList = ({ values, includeBlanks = true }: Props) => {
-  const sections = FORM_SECTIONS.map((section) => ({
+const AnswerList = ({ form, values, includeBlanks = true }: Props) => {
+  const sections = form.sections.map((section) => ({
     section,
     fields: section.fields
-      .filter((field) => isFieldVisible(field, values))
+      .filter((field) => isFieldVisible(form, field, values))
       .filter((field) => includeBlanks || !isBlank(values[field.key])),
   })).filter(({ fields }) => fields.length > 0);
 
