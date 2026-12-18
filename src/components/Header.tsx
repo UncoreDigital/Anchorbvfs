@@ -1,4 +1,4 @@
-﻿import { useState, useEffect } from "react";
+import { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -254,11 +254,10 @@ const Header = () => {
 
   return (
     <header
-      className={`fixed top-0 left-0 right-0 z-50 transition-colors duration-300 ${
-        isScrolled
+      className={`fixed top-0 left-0 right-0 z-50 transition-colors duration-300 ${isScrolled
           ? "bg-white/95 backdrop-blur-md shadow-elegant"
           : "bg-white shadow-sm"
-      }`}
+        }`}
     >
       <div className="container-wide flex flex-col">
         {/* Expandable Top Section */}
@@ -272,9 +271,9 @@ const Header = () => {
             >
               <Link to="/" className="shrink-0 hidden md:block">
                 <img
-                  src="/assets/logo-top.png"
+                  src="/assets/logo.png"
                   alt="Anchor Business Valuations Logo"
-                  className="h-28 md:h-16 lg:h-28 w-auto object-contain cursor-pointer"
+                  className="md:h-16 lg:h-28 w-auto object-contain object-left cursor-pointer"
                 />
               </Link>
               <motion.h1
@@ -338,22 +337,21 @@ const Header = () => {
           className={`order-1 md:order-2 flex items-center justify-between w-full transition-all duration-300 ${isScrolled ? "py-0" : "pb-0 md:pb-0"}`}
         >
           {/* Mobile Top Logo & Desktop Navbar Logo */}
-          <div className="w-[180px] md:w-[180px] lg:w-56 flex items-center h-20 md:h-20 lg:h-24 lg:ml-2">
+          <div className="w-[180px] lg:w-32 xl:w-44 min-[1400px]:w-52 shrink-0 flex items-center h-20 lg:h-24">
             <Link to="/" className="shrink-0 block">
               <img
                 src="/assets/logo.png"
                 alt="Anchor Business Valuations Logo"
-                className={`h-20 sm:h-20 md:h-16 lg:h-20 w-auto max-w-full lg:max-w-[200px] object-contain object-left cursor-pointer transition-all duration-500 origin-left ${
-                  !isScrolled
+                className={`h-16 lg:h-14 xl:h-16 min-[1400px]:h-20 w-auto max-w-full lg:max-w-[200px] object-contain object-left cursor-pointer transition-all duration-500 origin-left ${!isScrolled
                     ? "md:opacity-0 md:-translate-y-4 md:pointer-events-none"
                     : "md:opacity-100 md:translate-y-0"
-                }`}
+                  }`}
               />
             </Link>
           </div>
 
           {/* Desktop Navigation */}
-          <nav className="hidden lg:flex items-center justify-center gap-1">
+          <nav className="hidden lg:flex items-center justify-center gap-0.5 min-[1400px]:gap-1">
             {navItems.map((item, index) => (
               <motion.div
                 key={item.name}
@@ -372,15 +370,14 @@ const Header = () => {
                     {item.name}
                     {item.hasDropdown && (
                       <ChevronDown
-                        className={`w-4 h-4 transition-transform duration-200 ${
-                          activeDropdown === item.name ? "rotate-180" : ""
-                        }`}
+                        className={`w-4 h-4 transition-transform duration-200 ${activeDropdown === item.name ? "rotate-180" : ""
+                          }`}
                       />
                     )}
                   </>,
                   item.highlight
-                    ? "flex items-center gap-1 px-3 lg:px-4 py-2 font-inter text-sm lg:text-base font-semibold rounded-full bg-accent/10 text-accent hover:bg-accent hover:text-white transition-colors whitespace-nowrap shrink-0"
-                    : "flex items-center gap-1 px-2 lg:px-3 py-2 font-inter text-sm lg:text-base font-medium transition-colors text-foreground hover:text-accent whitespace-nowrap shrink-0",
+                    ? "flex items-center gap-1 px-1.5 xl:px-3 min-[1400px]:px-4 py-2 font-inter text-xs xl:text-sm min-[1400px]:text-[15px] font-semibold rounded-full bg-accent/10 text-accent hover:bg-accent hover:text-white transition-colors whitespace-nowrap shrink-0"
+                    : "flex items-center gap-1 px-1 xl:px-2 min-[1400px]:px-2.5 py-2 font-inter text-xs xl:text-sm min-[1400px]:text-[15px] font-medium transition-colors text-foreground hover:text-accent whitespace-nowrap shrink-0",
                   () => handleNavClick(item.href),
                 )}
 
@@ -414,17 +411,17 @@ const Header = () => {
           </nav>
 
           {/* Right Side Actions */}
-          <div className="flex items-center justify-end w-[120px] md:w-48 lg:w-auto gap-4">
+          <div className="flex items-center justify-end w-[120px] md:w-48 lg:w-auto shrink-0 gap-3">
             <motion.div
               initial={{ opacity: 0, x: 20 }}
               animate={{ opacity: 1, x: 0 }}
-              className="hidden lg:flex items-center gap-3"
+              className="hidden lg:flex items-center gap-1.5 xl:gap-2 min-[1400px]:gap-2.5"
             >
               <button
                 onClick={openSearch}
                 aria-label="Search the site"
                 title="Search (Ctrl+K)"
-                className="p-2.5 text-primary hover:text-accent hover:bg-muted/60 rounded-full transition-colors"
+                className="p-2 min-[1400px]:p-2.5 text-primary hover:text-accent hover:bg-muted/60 rounded-full transition-colors"
               >
                 <Search className="w-5 h-5" />
               </button>
@@ -432,16 +429,16 @@ const Header = () => {
                 <Button
                   variant="outline"
                   size="lg"
-                  className="border-accent text-accent hover:bg-accent hover:text-white font-semibold whitespace-nowrap"
+                  className="border-accent text-accent hover:bg-accent hover:text-white font-semibold whitespace-nowrap px-2.5 xl:px-3.5 min-[1400px]:px-4 text-xs min-[1400px]:text-sm"
                 >
                   Upload Documents
-                  <UploadCloud className="w-4 h-4 ml-2" />
+                  <UploadCloud className="w-4 h-4 ml-1.5" />
                 </Button>
               </Link>
               <Link to="/contact">
-                <Button variant="cta" size="lg">
+                <Button variant="cta" size="lg" className="px-2.5 xl:px-4 min-[1400px]:px-5 text-xs min-[1400px]:text-sm">
                   Get In Touch
-                  <ArrowUpRight className="w-4 h-4 ml-2" />
+                  <ArrowUpRight className="w-4 h-4 ml-1.5" />
                 </Button>
               </Link>
             </motion.div>
@@ -531,11 +528,10 @@ const Header = () => {
                           className="p-2 text-muted-foreground hover:text-accent transition-colors"
                         >
                           <ChevronDown
-                            className={`w-5 h-5 transition-transform duration-200 ${
-                              mobileOpenDropdowns.includes(item.name)
+                            className={`w-5 h-5 transition-transform duration-200 ${mobileOpenDropdowns.includes(item.name)
                                 ? "rotate-180"
                                 : ""
-                            }`}
+                              }`}
                           />
                         </button>
                       )}
